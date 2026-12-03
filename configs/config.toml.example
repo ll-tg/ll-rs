@@ -1,0 +1,25 @@
+listen = "127.0.0.1:8080"
+queue_capacity = 1024
+spool_path = "/var/lib/ll-rust/updates.spool"
+dlq_path = "/var/lib/ll-rust/dead-letter.bin"
+store_path = "/var/lib/ll-rust/store"
+max_retries = 8
+metrics_path = "/metrics"
+# Optional directory for safe relative local photo/document uploads (must exist).
+# file_root = "./assets"
+
+[telegram]
+token = "set-via-secret-management"
+mode = "webhook"
+webhook_path = "/telegram/webhook"
+polling_timeout_seconds = 25
+polling_offset_path = "/var/lib/ll-rust/polling.offset"
+# Minimum delay between starts of outbound Telegram API requests, shared by concurrent calls.
+# Default is 34 ms (about 30 requests/second); set to 0 to disable pacing.
+request_interval_ms = 34
+
+[security]
+webhook_secret = "replace-with-high-entropy-secret"
+cert = "/etc/ll-rust/tls/server.crt"
+key = "/etc/ll-rust/tls/server.key"
+ca = "/etc/ll-rust/tls/ca.crt"

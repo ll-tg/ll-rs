@@ -1,0 +1,51 @@
+[package]
+name = "lazygram"
+version = "0.3.3"
+edition = "2021"
+publish = false
+autobins = false
+autoexamples = false
+description = "Rust Telegram bot framework with concise routes, launcher-injected entrypoints and durable queues"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/ll-tg/ll-rs"
+keywords = ["telegram", "bot", "webhook", "polling"]
+categories = ["network-programming"]
+
+[dependencies]
+ctrlc = { version = "3.5.3", features = ["termination"] }
+libc = "0.2.191"
+rustls = { version = "0.23.35", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2.2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[lib]
+name = "ll_rust"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lazygram"
+path = "src/launcher.rs"
+
+[[bin]]
+name = "ll-rust"
+path = "src/launcher/ll_rust.rs"
+
+[[bin]]
+name = "bot"
+path = "src/launcher/bot_cli.rs"
+
+[[example]]
+name = "echo"
+path = "examples/echo.rs"
+
+[[example]]
+name = "shortest_routes"
+path = "examples/shortest_routes.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

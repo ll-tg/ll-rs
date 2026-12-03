@@ -1,0 +1,13 @@
+/target/
+/store/
+*.spool
+*.bin
+*.offset
+.env
+.env.*
+*.key
+*.crt
+*.pem
+.DS_Store
+.vscode/
+.idea/
