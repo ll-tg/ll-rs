@@ -1904,6 +1904,19 @@ impl Api {
             }
             Ok(())
         };
+        let check_float = |key: &str, min: f64, max: f64| -> Result<()> {
+            if let Some(value) = object.get(key) {
+                let n = value.as_f64().ok_or_else(|| {
+                    Error::Invalid(format!("{method} {key} must be a finite number"))
+                })?;
+                if !n.is_finite() || !(min..=max).contains(&n) {
+                    return Err(Error::Invalid(format!(
+                        "{method} {key} must be {min}..={max}"
+                    )));
+                }
+            }
+            Ok(())
+        };
         match method.as_str() {
             "getUpdates" => {
                 check_int("limit", 1, 100)?;
@@ -2067,19 +2080,15 @@ impl Api {
                 }
             }
             "sendLocation" | "editMessageLiveLocation" => {
-                for (key, min, max) in
-                    [("horizontal_accuracy", 0, 1500), ("live_period", 60, 86400)]
-                {
-                    if key == "live_period" {
-                        check_int(key, min, max)?;
-                    } else if let Some(n) = object.get(key).and_then(serde_json::Value::as_f64) {
-                        if n < min as f64 || n > max as f64 {
-                            return Err(Error::Invalid(format!("{method} {key} out of range")));
-                        }
-                    }
-                }
+                check_float("latitude", -90.0, 90.0)?;
+                check_float("longitude", -180.0, 180.0)?;
+                check_float("horizontal_accuracy", 0.0, 1500.0)?;
+                check_int("live_period", 60, 86400)?;
             }
             "editMessageText" | "editMessageCaption" | "editMessageReplyMarkup" => {
+                if method == "editMessageCaption" {
+                    check_text("caption", 0, 1024)?;
+                }
                 let has_inline = object
                     .get("inline_message_id")
                     .is_some_and(|v| !v.is_null());
@@ -4728,6 +4737,39 @@ mod tests {
         )
         .is_ok());
         assert!(Api::validate_body("sendMessage", r#"{"chat_id":1,"text":"file( )"}"#).is_err());
+    }
+
+    #[test]
+    fn edit_caption_and_live_location_match_reference_semantic_limits() {
+        let caption_at_limit = serde_json::json!({
+            "inline_message_id": "opaque-id",
+            "caption": "😀".repeat(1024)
+        });
+        assert!(Api::validate_body("editMessageCaption", &caption_at_limit.to_string()).is_ok());
+
+        let caption_over_limit = serde_json::json!({
+            "inline_message_id": "opaque-id",
+            "caption": "😀".repeat(1025)
+        });
+        assert!(Api::validate_body("editMessageCaption", &caption_over_limit.to_string()).is_err());
+
+        assert!(Api::validate_body(
+            "editMessageLiveLocation",
+            r#"{"latitude":90,"longitude":-180,"horizontal_accuracy":1500,"live_period":86400}"#
+        )
+        .is_ok());
+        for body in [
+            r#"{"latitude":91,"longitude":0}"#,
+            r#"{"latitude":0,"longitude":-181}"#,
+            r#"{"latitude":"north","longitude":0}"#,
+            r#"{"latitude":0,"longitude":0,"horizontal_accuracy":"wide"}"#,
+            r#"{"latitude":0,"longitude":0,"live_period":59}"#,
+        ] {
+            assert!(
+                Api::validate_body("editMessageLiveLocation", body).is_err(),
+                "invalid live-location body unexpectedly accepted: {body}"
+            );
+        }
     }
 
     #[test]
