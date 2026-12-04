@@ -37,6 +37,25 @@ pub enum Error {
     Invalid(String),
     Command(String),
     Json(String),
+    TelegramApi(TelegramApiError),
+}
+
+/// Structured metadata returned by Telegram when an API call has `ok: false`.
+///
+/// Numeric fields are optional so malformed or omitted fields remain distinguishable from zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TelegramApiError {
+    pub method: String,
+    pub error_code: Option<i64>,
+    pub description: Option<String>,
+    pub parameters: Option<TelegramErrorParameters>,
+}
+
+/// Optional server-provided recovery hints associated with a Telegram API error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TelegramErrorParameters {
+    pub retry_after: Option<i64>,
+    pub migrate_to_chat_id: Option<i64>,
 }
 impl From<serde_json::Error> for Error {
     fn from(e: serde_json::Error) -> Self {
@@ -1581,8 +1600,9 @@ fn polling_step_with_optional_cluster(
     let text = api.call("getUpdates", &request.to_string())?;
     let updates: TelegramUpdates = serde_json::from_str(&text)?;
     if !updates.ok {
-        return Err(Error::Invalid(telegram_error_description(
-            &text,
+        let value: serde_json::Value = serde_json::from_str(&text)?;
+        return Err(Error::TelegramApi(telegram_api_error_from_value(
+            &value,
             "getUpdates",
         )));
     }
@@ -1636,23 +1656,34 @@ fn polling_step_with_optional_cluster(
     Ok(count)
 }
 
-fn telegram_error_description(body: &str, method: &str) -> String {
-    let description = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| {
-            v.get("description")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
+fn telegram_api_error_from_value(value: &serde_json::Value, method: &str) -> TelegramApiError {
+    let parameters = value
+        .get("parameters")
+        .and_then(serde_json::Value::as_object)
+        .map(|parameters| TelegramErrorParameters {
+            retry_after: parameters
+                .get("retry_after")
+                .and_then(serde_json::Value::as_i64),
+            migrate_to_chat_id: parameters
+                .get("migrate_to_chat_id")
+                .and_then(serde_json::Value::as_i64),
         });
-    format!(
-        "Telegram {method} returned ok=false{}",
-        description.map(|d| format!(": {d}")).unwrap_or_default()
-    )
+    TelegramApiError {
+        method: method.to_owned(),
+        error_code: value.get("error_code").and_then(serde_json::Value::as_i64),
+        description: value
+            .get("description")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        parameters,
+    }
 }
 fn validate_telegram_response(body: &str, method: &str) -> Result<()> {
     let value: serde_json::Value = serde_json::from_str(body)?;
     if value.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
-        return Err(Error::Invalid(telegram_error_description(body, method)));
+        return Err(Error::TelegramApi(telegram_api_error_from_value(
+            &value, method,
+        )));
     }
     Ok(())
 }
@@ -3976,13 +4007,91 @@ mod tests {
     #[test]
     fn telegram_response_rejects_api_level_failure_and_surfaces_description() {
         let error = validate_telegram_response(
-            r#"{"ok":false,"description":"bot was blocked"}"#,
+            r#"{"ok":false,"error_code":429,"description":"too many requests","parameters":{"retry_after":17,"migrate_to_chat_id":-100123}}"#,
             "sendMessage",
         )
         .unwrap_err();
-        assert!(format!("{error:?}").contains("bot was blocked"));
+        match error {
+            Error::TelegramApi(error) => {
+                assert_eq!(error.method, "sendMessage");
+                assert_eq!(error.error_code, Some(429));
+                assert_eq!(error.description.as_deref(), Some("too many requests"));
+                assert_eq!(
+                    error.parameters,
+                    Some(TelegramErrorParameters {
+                        retry_after: Some(17),
+                        migrate_to_chat_id: Some(-100123),
+                    })
+                );
+            }
+            other => panic!("expected structured Telegram error, got {other:?}"),
+        }
         assert!(validate_telegram_response(r#"{"ok":true,"result":{}}"#, "sendMessage").is_ok());
         assert!(validate_telegram_response("not json", "sendMessage").is_err());
+    }
+    #[test]
+    fn telegram_error_parser_keeps_missing_or_malformed_metadata_optional() {
+        let error = validate_telegram_response(
+            r#"{"ok":false,"error_code":"429","parameters":{"retry_after":1.5,"migrate_to_chat_id":"-100"}}"#,
+            "sendMessage",
+        )
+        .unwrap_err();
+        match error {
+            Error::TelegramApi(error) => {
+                assert_eq!(error.error_code, None);
+                assert_eq!(error.description, None);
+                assert_eq!(
+                    error.parameters,
+                    Some(TelegramErrorParameters {
+                        retry_after: None,
+                        migrate_to_chat_id: None,
+                    })
+                );
+            }
+            other => panic!("expected structured Telegram error, got {other:?}"),
+        }
+        let error = validate_telegram_response(r#"{"ok":false}"#, "sendMessage").unwrap_err();
+        assert!(matches!(
+            error,
+            Error::TelegramApi(TelegramApiError {
+                error_code: None,
+                description: None,
+                parameters: None,
+                ..
+            })
+        ));
+    }
+    #[test]
+    fn telegram_retry_after_error_is_returned_without_transport_retry() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            let body = br#"{"ok":false,"error_code":429,"description":"flood control","parameters":{"retry_after":1}}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            stream.write_all(body).unwrap();
+            1usize
+        });
+        let api = Api::new("local-test-token")
+            .with_request_interval(Duration::ZERO)
+            .with_base_url(format!("http://{address}"));
+        let error = api
+            .call("sendMessage", r#"{"chat_id":1,"text":"once"}"#)
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            Error::TelegramApi(TelegramApiError {
+                error_code: Some(429),
+                parameters: Some(TelegramErrorParameters {
+                    retry_after: Some(1),
+                    ..
+                }),
+                ..
+            })
+        ));
+        assert_eq!(server.join().unwrap(), 1);
     }
     #[test]
     fn concurrent_api_calls_are_paced_against_local_telegram_endpoint() {
