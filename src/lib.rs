@@ -22,6 +22,7 @@ use std::{
 pub mod cluster;
 pub mod dsl;
 pub mod dsl_runtime;
+pub mod scheduler;
 pub mod security;
 
 pub const SCHEMA_URL: &str = "https://raw.githubusercontent.com/ll-tg/api/main/api.min.json";
