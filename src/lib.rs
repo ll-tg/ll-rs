@@ -2826,6 +2826,7 @@ pub struct NativeBot {
     api: Api,
     routes: Vec<Route>,
     running: AtomicBool,
+    scheduler: Mutex<scheduler::IntervalScheduler>,
 }
 impl NativeBot {
     pub fn new(token: impl Into<String>) -> Self {
@@ -2833,7 +2834,19 @@ impl NativeBot {
             api: Api::new(token),
             routes: Vec::new(),
             running: AtomicBool::new(false),
+            scheduler: Mutex::new(scheduler::IntervalScheduler::new()),
         }
+    }
+    /// Register a process-local callback to run after each interval while this bot is running.
+    pub fn every<F>(mut self, interval: Duration, callback: F) -> Self
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        self.scheduler
+            .get_mut()
+            .expect("new NativeBot scheduler mutex is not poisoned")
+            .add(interval, callback);
+        self
     }
     pub fn command<F>(mut self, name: &str, handler: F) -> Self
     where
@@ -2918,12 +2931,18 @@ impl NativeBot {
     }
     pub fn start(&self) {
         self.running.store(true, Ordering::Release);
+        if let Ok(mut scheduler) = self.scheduler.lock() {
+            scheduler.start();
+        }
     }
     pub fn stop(&self) {
         self.running.store(false, Ordering::Release);
+        if let Ok(mut scheduler) = self.scheduler.lock() {
+            scheduler.stop();
+        }
     }
     pub fn reload(&self) {
-        self.running.store(true, Ordering::Release);
+        self.start();
     }
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::Acquire)
@@ -3588,6 +3607,48 @@ fn drain_entrypoint<B: Bot>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_bot_interval_callbacks_follow_bot_lifecycle() {
+        let entered = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let task_entered = Arc::clone(&entered);
+        let task_gate = Arc::clone(&gate);
+        let bot = Arc::new(NativeBot::new("test-token").every(
+            Duration::from_millis(5),
+            move || {
+                task_entered.store(true, Ordering::Release);
+                let (lock, wake) = &*task_gate;
+                let mut released = lock.lock().unwrap();
+                while !*released {
+                    released = wake.wait(released).unwrap();
+                }
+            },
+        ));
+
+        <NativeBot as Bot>::on_start(&bot).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !entered.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(entered.load(Ordering::Acquire));
+
+        let stopping_bot = Arc::clone(&bot);
+        let done_after_stop = Arc::clone(&done);
+        let stopper = thread::spawn(move || {
+            <NativeBot as Bot>::on_shutdown(&stopping_bot);
+            done_after_stop.store(true, Ordering::Release);
+        });
+        thread::sleep(Duration::from_millis(10));
+        assert!(!done.load(Ordering::Acquire));
+        let (lock, wake) = &*gate;
+        *lock.lock().unwrap() = true;
+        wake.notify_all();
+        stopper.join().unwrap();
+        assert!(done.load(Ordering::Acquire));
+        assert!(!bot.is_running());
+    }
 
     #[test]
     fn file_store_persists_values_across_reopen_and_deletes_durably() {
