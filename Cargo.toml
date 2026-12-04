@@ -45,6 +45,10 @@ path = "examples/echo.rs"
 name = "shortest_routes"
 path = "examples/shortest_routes.rs"
 
+[[example]]
+name = "rust-dependency"
+path = "examples/rust-dependency.rs"
+
 [profile.release]
 lto = true
 codegen-units = 1

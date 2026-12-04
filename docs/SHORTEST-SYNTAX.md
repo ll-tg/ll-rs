@@ -100,3 +100,5 @@ Runtime configuration stays in TOML/CLI rather than bot source. It covers token,
 ## Native Rust API and remaining parity gaps
 
 The native Rust API sections below continue to describe builder methods and helper calls; they are not DSL syntax. Remaining differences from the full canonical runner are foreign-language block support, the daemon Lua policy layer. Native `.command()` matching also remains more permissive than exact DSL route matching.
+
+Runtime-schema DSL validation rejects missing/unknown parameters and invalid primitive integer, finite floating-point, or boolean values; it is not a full semantic validator for every Telegram field constraint. Rust dependencies are supported through Cargo in embedding applications: declare crates in the application's manifest and import them normally. The import-light one-file launcher does not consume an application's Cargo manifest or install additional crates; see [entrypoints](ENTRYPOINTS.md) and [`examples/rust-dependency.rs`](../examples/rust-dependency.rs).

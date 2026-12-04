@@ -215,7 +215,7 @@ fn basic_schema_type_valid(value: &str, types: &[String]) -> bool {
     }
     types.iter().any(|ty| match ty.as_str() {
         "Integer" | "Int" => value.parse::<i64>().is_ok(),
-        "Float" | "Number" => value.parse::<f64>().is_ok(),
+        "Float" | "Number" => value.parse::<f64>().is_ok_and(f64::is_finite),
         "Boolean" | "Bool" => matches!(value, "true" | "false"),
         _ => true,
     })
@@ -2239,6 +2239,29 @@ mod tests {
             Target::Api { method, .. } if method == "sendMagicThing"
         ));
         assert!(parse("/magic-thing\n").is_err());
+    }
+
+    #[test]
+    fn supplied_schema_rejects_non_finite_numbers_and_checks_required_parameters() {
+        let schema = crate::SchemaIndex::parse(
+            br#"{"version":"test","methods":{
+                "sendLocation":{"name":"sendLocation","fields":[
+                    {"name":"latitude","types":["Float"],"required":true},
+                    {"name":"longitude","types":["Float"],"required":true}
+                ]}
+            }}"#,
+        )
+        .unwrap();
+
+        assert!(parse_with_schema("/location 16.25 96.5", &schema).is_ok());
+        let non_finite = parse_with_schema("/location 16.25 NaN", &schema).unwrap_err();
+        assert!(non_finite
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("invalid basic value type")));
+        let missing = parse_with_schema("/location 16.25", &schema).unwrap_err();
+        assert!(missing.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("missing required parameter longitude")));
     }
 
     #[test]
