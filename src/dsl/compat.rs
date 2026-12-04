@@ -1,5 +1,5 @@
-//! Compatibility aliases documented by Telegram, kept outside the canonical
-//! ll-tg/api schema. These aliases normalize old source names to current names.
+//! Compatibility aliases documented by Telegram, kept outside the current
+//! API schema. These aliases normalize old source names to current names.
 
 pub fn method(name: &str) -> &str {
     match name {

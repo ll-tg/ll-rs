@@ -1,4 +1,4 @@
-// Generated from ll-tg/api schema; bundled so DSL users need no external checkout.
+// Generated Telegram API method metadata; bundled for DSL use.
 pub const API_METHODS: &[&str] = &[
     "addStickerToSet",
     "answerCallbackQuery",

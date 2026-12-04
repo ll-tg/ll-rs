@@ -1,6 +1,6 @@
 # Lazygram shortest syntax in Rust
 
-The launcher accepts either a native Rust bot or raw canonical lazygram DSL in one `.rs` file. A `.lz` extension, companion file, or separate lazygram executable is not required. Source contents select the mode; existing native Rust entrypoints keep their current behavior.
+The launcher accepts either a native Rust bot or raw shortest-syntax DSL in one `.rs` file. Source contents select the mode; existing native Rust entrypoints keep their current behavior.
 
 ## Entrypoints and automatic startup
 
@@ -23,9 +23,9 @@ lazygram bot.rs --config configs/config.toml
 
 The `lazygram` launcher defaults to `main.rs` (or the bundled `src/main.rs` when there is no root-level file); the `bot` launcher defaults to `bot.rs` (or bundled `src/launcher/bot.rs`). Only the selected file is included. The launcher accepts any explicit Rust source path as well. See [entrypoint details](ENTRYPOINTS.md).
 
-### Canonical DSL in a single `.rs` file
+### Shortest syntax in a single `.rs` file
 
-Write DSL directly in `main.rs` or `bot.rs`, then use the ordinary launcher command. No `.lz` fixture or helper source file is needed:
+Write DSL directly in `main.rs` or `bot.rs`, then use the ordinary launcher command.
 
 ```text
 /start "Welcome"
@@ -39,13 +39,13 @@ shipping_query "Shipping received"
 lazygram main.rs --config configs/config.toml
 ```
 
-The complete no-import native Rust bot source is [`examples/shortest-syntax-bot.rs`](../examples/shortest-syntax-bot.rs). It needs no `use` declarations, `fn main`, or handwritten runner; the launcher injects the runtime prelude and starts the bot. Execute it with `lazygram examples/shortest-syntax-bot.rs --config configs/config.toml`. For canonical DSL directly in a `.rs` file, use the form shown above in `main.rs` or `bot.rs`; the launcher detects it and executes that route program. Use `--check-config` to validate either source form without starting the listener.
+The complete no-import native Rust bot source is [`examples/shortest-syntax-bot.rs`](../examples/shortest-syntax-bot.rs). It needs no `use` declarations, `fn main`, or handwritten runner; the launcher injects the runtime prelude and starts the bot. Execute it with `lazygram examples/shortest-syntax-bot.rs --config configs/config.toml`. For shortest-syntax DSL directly in a `.rs` file, use the form shown above in `main.rs` or `bot.rs`; the launcher detects it and executes that route program. Use `--check-config` to validate either source form without starting the listener.
 
-Use `lazygram bot.rs --config configs/config.toml` or the `bot` command for the standalone `bot.rs` case. `--check-config` fetches the upstream schema, parses, validates, and permission-checks source without starting the service. Active `.rs` DSL entrypoints fetch and validate `https://raw.githubusercontent.com/ll-tg/api/main/api.min.json` in memory, then use its routes, fields, and types. `parse_with_schema()` is available when callers supply a parsed schema directly; `parse()` remains an explicitly offline compatibility API. `lazygram --fetch-schema` retrieves the same schema into memory only and checks its version/method/field structure; redirects are HTTPS-only and fetch time/size are bounded. No fetched schema or JSON catalog is persisted by this repository.
+Use `lazygram bot.rs --config configs/config.toml` or the `bot` command for the standalone `bot.rs` case. `--check-config` fetches the upstream schema, parses, validates, and permission-checks source without starting the service. `parse_with_schema()` is available when callers supply a parsed schema directly; `parse()` remains an explicitly offline compatibility API. `lazygram --fetch-schema` retrieves the same schema into memory only and checks its version/method/field structure; redirects are HTTPS-only and fetch time/size are bounded. No fetched schema or JSON catalog is persisted by this repository.
 
-Implemented parsing and route execution include direct Telegram event routes and payload filters, inline replies, escaped/multiline quoted strings, placeholders, method-free API routes and positional schema ordering/inference, required/extra/unknown parameter validation, order-independent shorthand modifiers, JSON values, keyboards, media/album/sequence actions, safe local file uploads, and duplicate/unknown/malformed diagnostics with source lines. `event:` is rejected as noncanonical.
+Implemented parsing and route execution include direct Telegram event routes and payload filters, inline replies, escaped/multiline quoted strings, placeholders, method-free API routes and positional schema ordering/inference, required/extra/unknown parameter validation, order-independent shorthand modifiers, JSON values, keyboards, media/album/sequence actions, safe local file uploads, and duplicate/unknown/malformed diagnostics with source lines. The unsupported `event:` prefix is rejected.
 
-ll-rs is host-language-only: foreign-language blocks (`@go`, `@lua`, `@rs`, `@rb`, `@py`, `@cpp`, `@js`, `@ts`) and `language:name` route targets are rejected during DSL parsing. They are not permission-gated or executed, and `--allow-block` is not a way to enable them. Multipart upload is confined to configured `file_root`, including each local item in a media album; local files in sequential media actions use the same safe single-file upload path. The canonical daemon's Lua policy surface is not implemented here. JSON object/array expressions in DSL source are grammar-level Telegram argument values, and JSON serialization is required at Telegram's HTTP wire boundary; neither is an internal JSON configuration/catalog file. Runtime config is TOML; operational queues are binary or line-oriented. Cargo manifests/lockfiles are required Rust build metadata, not framework JSON persistence.
+ll-rs is host-language-only: foreign-language blocks (`@go`, `@lua`, `@rs`, `@rb`, `@py`, `@cpp`, `@js`, `@ts`) and `language:name` route targets are rejected during DSL parsing. They are not permission-gated or executed, and `--allow-block` is not a way to enable them. Multipart upload is confined to configured `file_root`, including each local item in a media album; local files in sequential media actions use the same safe single-file upload path. JSON object/array expressions in DSL source are grammar-level Telegram argument values, and JSON serialization is required at Telegram's HTTP wire boundary; neither is an internal JSON configuration/catalog file. Runtime config is TOML; operational queues are binary or line-oriented. Cargo manifests/lockfiles are required Rust build metadata, not framework JSON persistence.
 
 ## Routes and matching
 
@@ -58,7 +58,7 @@ NativeBot::new(token)
     .event_payload("callback_query", "approve", |ctx| { ctx.send("Approved")?; Ok(()) })
 ```
 
-`.command`/`.on_command`, `.text`/`.on_text`, and `.event`/`.on_event` are aliases. `.text(value, ...)` is exact ordinary-message text; `.any_text(...)` is the catch-all for non-command ordinary message text. Command matching currently accepts `/name`, optional `@botname`, and trailing command arguments; canonical `.lz` route matching is exact, so this is a documented behavioral difference. Only the first matching route runs. Event matching uses top-level update keys; all event names listed by the canonical reference are supported. `event_payload` compares against the bounded scalar candidates `data`, `query`, `id`, `user_id`, `chat_id`, and `invoice_payload` (including common nested `from.id`, `chat.id`, and payment forms).
+`.command`/`.on_command`, `.text`/`.on_text`, and `.event`/`.on_event` are aliases. `.text(value, ...)` is exact ordinary-message text; `.any_text(...)` is the catch-all for non-command ordinary message text. Only the first matching route runs. Event matching uses top-level update keys; all event names listed by the shared syntax guide are supported. `event_payload` compares against the bounded scalar candidates `data`, `query`, `id`, `user_id`, `chat_id`, and `invoice_payload` (including common nested `from.id`, `chat.id`, and payment forms).
 
 ## Replies, placeholders, and actions
 
@@ -97,8 +97,8 @@ A local file is uploaded as multipart only through a configured safe root. Set o
 
 Runtime configuration stays in TOML/CLI rather than bot source. It covers token, webhook/polling mode, listen and webhook paths, queue/spool/retry limits, metrics, TLS checks, and optional `file_root`. Example configuration: [`configs/config.toml.example`](../configs/config.toml.example). Secrets should be provisioned outside source control.
 
-## Native Rust API and remaining parity gaps
+## Native Rust API and implementation boundaries
 
-The native Rust API sections below continue to describe builder methods and helper calls; they are not DSL syntax. Remaining differences from the full canonical runner are foreign-language block support, the daemon Lua policy layer. Native `.command()` matching also remains more permissive than exact DSL route matching.
+The native Rust API sections below describe builder methods and helper calls, not DSL syntax. Foreign-language blocks are rejected, and the implementation does not provide Lua policy hooks. Native `.command()` matching is more permissive than exact DSL route matching.
 
 Runtime-schema DSL validation rejects missing/unknown parameters and invalid primitive integer, finite floating-point, or boolean values; it is not a full semantic validator for every Telegram field constraint. Rust dependencies are supported through Cargo in embedding applications: declare crates in the application's manifest and import them normally. The import-light one-file launcher does not consume an application's Cargo manifest or install additional crates; see [entrypoints](ENTRYPOINTS.md) and [`examples/rust-dependency.rs`](../examples/rust-dependency.rs).

@@ -57,8 +57,7 @@ pub struct Diagnostic {
     pub message: String,
 }
 
-/// Normalize a Telegram type name through lazygram's compatibility layer.
-/// The canonical ll-tg/api schema remains unchanged.
+/// Normalize a Telegram type name through the compatibility layer.
 pub fn normalize_telegram_type_name(name: &str) -> &str {
     compat::type_name(name)
 }
@@ -1917,7 +1916,7 @@ pub fn compile(program: &Program) -> Result<Bytecode, Vec<Diagnostic>> {
         } else {
             // A single language block is a complete catch-all bot handler. The
             // block receives the incoming payload and its stdout becomes the
-            // response, while routed .lz programs retain their explicit
+            // response, while routed programs retain their explicit
             // dispatch behavior below.
             let block = &program.blocks[0];
             ops.push(Op::Match("__lazygram_any__".into()));

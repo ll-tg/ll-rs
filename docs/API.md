@@ -1,6 +1,6 @@
 # Lazygram Rust API
 
-This page documents the native `ll_rust` library and `NativeBot` surface. Separately, the `lazygram` launcher accepts canonical Lazygram shortest syntax directly in a `.rs` file and starts it automatically; it does not require a `.lz` file, user imports, or user-written runner boilerplate. The active DSL compiler fetches and validates `ll-tg/api/api.min.json` in memory at startup; no API JSON catalog is stored locally. See [shortest syntax and parity mapping](SHORTEST-SYNTAX.md) for the DSL feature boundary.
+This page documents the native `ll_rust` library and `NativeBot` surface. See [shortest syntax and parity mapping](SHORTEST-SYNTAX.md) for the DSL feature boundary.
 
 ## Routes
 
@@ -21,7 +21,7 @@ fn bot(token: String) -> NativeBot {
 }
 ```
 
-`command`/`on_command`, `text`/`on_text`, and `event`/`on_event` are aliases. `text(value, handler)` performs an exact ordinary-message-text match; `any_text(handler)` catches non-command ordinary message text. Current command matching accepts command arguments and optional bot suffixes; canonical `.lz` routes are exact. Event matching supports every event name listed in the canonical syntax document and can filter scalar payloads. Routes run in declaration order; the first match wins.
+`command`/`on_command`, `text`/`on_text`, and `event`/`on_event` are aliases. `text(value, handler)` performs an exact ordinary-message-text match; `any_text(handler)` catches non-command ordinary message text. Event matching supports every event name listed in the shared syntax guide and can filter scalar payloads. Routes run in declaration order; the first match wins.
 
 ## Context and actions
 
@@ -41,7 +41,7 @@ A launcher entrypoint only needs to define `fn bot(token: String) -> NativeBot`.
 
 The native `Store` contract provides `get`, `put`, `delete`, and `close` over opaque byte values. Standalone launchers use the durable file-backed `FileStore` at the top-level TOML `store_path` (default `./store`); values survive process restarts. Embedding applications can pass a custom implementation to `run_config_with_store`, and the runtime calls its `close` method on completion or startup/runtime errors. The runtime also retains webhook/polling configuration, durable queue and DLQ, health/readiness/metrics endpoints, TLS termination and optional CA-backed mutual TLS, and schema fetch/indexing. `serve_http_until` adds idle-listener cancellation for embedding applications; it does not install OS signal handlers or drain runner work automatically. TLS is enabled when `security.cert` and `security.key` are configured; see [deployment](DEPLOYMENT.md). The preferred executable is `lazygram`; `ll-rust` and `bot` remain compatibility launchers.
 
-Register process-local callbacks on the `NativeBot` builder with `.every(Duration::from_secs(30), callback)`. The runtime invokes `NativeBot`'s `Bot::on_start` and `Bot::on_shutdown` hooks to start and stop its scheduler; shutdown waits for active callbacks, including when runtime cleanup follows an error. Tasks first run after one interval, do not overlap with themselves, and a panicking callback does not stop later ticks. `scheduler::IntervalScheduler` remains available as a standalone helper. Neither interface provides persisted daemon schedule configuration, daemon service management, or cluster-coordinated scheduling.
+Register process-local callbacks on the `NativeBot` builder with `.every(Duration::from_secs(30), callback)`. The runtime invokes `NativeBot`'s `Bot::on_start` and `Bot::on_shutdown` hooks to start and stop its scheduler; shutdown waits for active callbacks, including when runtime cleanup follows an error. Tasks first run after one interval, do not overlap with themselves, and a panicking callback does not stop later ticks. `scheduler::IntervalScheduler` remains available as a standalone helper. Neither interface provides persisted schedule configuration, service management, or cluster-coordinated scheduling.
 
 ## Parity boundary
 

@@ -49,4 +49,4 @@ fn bot(token: String) -> NativeBot {
 
 `cargo build` resolves the explicitly declared crates according to Cargo's normal lockfile and registry rules. This repository's [`examples/rust-dependency.rs`](../examples/rust-dependency.rs) is a compile-checked illustration using the already-declared `serde_json` dependency. The launcher-injected entrypoint remains import-light by design; use a Cargo application when bot code needs additional crates.
 
-The same `.rs` entrypoint path also accepts raw canonical shortest-syntax DSL, selected from source contents; no `.lz` extension or companion source is needed. DSL source is parsed and validated against the upstream `ll-tg/api/api.min.json` fetched into memory at startup before the launcher starts its runtime. Raw `rustc` or Cargo compilation does not run the launcher prelude or this DSL dispatch path. See [shortest syntax](SHORTEST-SYNTAX.md) for syntax, checks, and unsupported features.
+Raw `rustc` or Cargo compilation does not run the launcher prelude or this DSL dispatch path. See [shortest syntax](SHORTEST-SYNTAX.md) for syntax, checks, and unsupported features.

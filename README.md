@@ -1,6 +1,6 @@
 # lazygram for Rust
 
-`ll-rs` is the Rust-only port of [lazygram](https://github.com/ll-tg/lazygram). It provides an import-free launcher, native Rust bot handlers, and the canonical method-free lazygram route syntax. The launcher accepts one `main.rs`, `bot.rs`, or explicitly named Rust source file; a `.lz` companion file is neither required nor supported.
+`ll-rs` provides an import-free launcher, native Rust bot handlers, and method-free shortest-syntax routes.
 
 ## Install and run
 
@@ -30,9 +30,9 @@ lazygram bot.rs --config configs/config.toml
 
 `--check-config` validates source and TOML without starting the listener. `--fetch-schema` fetches and validates the current API schema in memory. The compatibility launchers `ll-rust` and `bot` remain available.
 
-## Canonical DSL in a Rust source file
+## Shortest syntax in a Rust source file
 
-The launcher detects canonical lazygram syntax by content, even when the file is named `.rs`:
+The launcher detects shortest-syntax DSL by content, even when the file is named `.rs`:
 
 ```text
 /start "Welcome"
@@ -52,9 +52,7 @@ The DSL supports direct event routes, payload filters, inline replies, escaped a
 
 ## API schema and validation
 
-Active DSL runs fetch the authoritative schema from:
-
-`https://raw.githubusercontent.com/ll-tg/api/main/api.min.json`
+Active DSL runs fetch the authoritative Telegram schema in memory.
 
 The response is size- and time-bounded, parsed and validated in memory, and never written as a local JSON snapshot. Route names, parameter names, required fields, primitive types, and route aliases are derived from that response. `parse()` is an explicitly offline compatibility API using the generated Rust catalog; `parse_with_schema()` accepts a caller-provided in-memory `SchemaIndex`.
 
@@ -74,11 +72,11 @@ Placeholders support stable aliases such as `{text}`, `{chat_id}`, and `{message
 
 Local uploads require `file_root`. Absolute paths, traversal, symlink escapes, non-regular files, and files larger than 16 MiB are rejected. The same confinement applies to local media-group items.
 
-## Known parity boundaries
+## Known implementation boundaries
 
-`@language {}` blocks and `language:name` route targets are rejected by ll-rs; they are not permission-gated, executed, or silently ignored. This Rust-only port does not add another implementation language, local API/data JSON snapshot, Makefile, shell script, or `.lz` artifact.
+`@language {}` blocks and `language:name` route targets are rejected by ll-rs; they are not permission-gated, executed, or silently ignored.
 
-Other differences from the full Go daemon remain: ll-rs does not implement its Lua policy engine, cluster coordination/leases, audit log, or daemon source-reload machinery. Queue delivery is at-least-once; there is no durable per-action checkpoint for a multi-action route, so handlers and action sequences should be idempotent. `NativeBot` is intentionally narrower than the schema-backed DSL. The standalone launcher now uses a durable native file-backed `Store` at `store_path` (default `./store`); embedding applications can inject any native `Store` implementation through `run_config_with_store`. See the API and deployment notes for the remaining boundaries. These limits mean this port should not be described as full feature parity.
+Known runtime limits include the absence of a Lua policy engine, an audit log, and source-reload machinery. Queue delivery is at-least-once; there is no durable per-action checkpoint for a multi-action route, so handlers and action sequences should be idempotent. `NativeBot` is intentionally narrower than the schema-backed DSL. The standalone launcher now uses a durable native file-backed `Store` at `store_path` (default `./store`); embedding applications can inject any native `Store` implementation through `run_config_with_store`. See the API and deployment notes for the remaining boundaries. This inventory describes documented scope, not a release-validation result.
 
 ## Verification
 
