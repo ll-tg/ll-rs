@@ -1,3 +1,4 @@
+use crate::action_progress::ActionProgressStore;
 use crate::dsl::{self, Bridge, Bytecode, PermissionSet, Vm};
 use crate::{run_config, Api, Bot, Config, Context, Error, Result, Store};
 use serde_json::{Map, Value};
@@ -80,12 +81,14 @@ struct DslBot {
     api: Api,
     vm: Mutex<Vm<NoBlockRuntime>>,
     schema_types: HashMap<(String, String), Vec<String>>,
+    action_progress: ActionProgressStore,
 }
 impl DslBot {
     fn new(
         token: String,
         code: Bytecode,
         schema_types: HashMap<(String, String), Vec<String>>,
+        action_progress_path: PathBuf,
     ) -> Self {
         Self {
             api: Api::new(token),
@@ -95,6 +98,7 @@ impl DslBot {
                 queue: VecDeque::new(),
             }),
             schema_types,
+            action_progress: ActionProgressStore::new(action_progress_path),
         }
     }
 
@@ -200,20 +204,17 @@ impl DslBot {
                 .split('|')
                 .map(hex_decode)
                 .collect::<Result<Vec<_>>>()?;
-            let mut last_message_id = None;
-            for action in actions {
-                let response = self.run_action(&action, &context, last_message_id.as_deref())?;
-                last_message_id = serde_json::from_str::<Value>(&response)
-                    .ok()
-                    .and_then(|value| value.pointer("/result/message_id").cloned())
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| value.to_string())
-                    });
-            }
-            return Ok(());
+            let update_id = action_update_id(update)?;
+            let fingerprint = action_batch_fingerprint(update, output);
+            return self.action_progress.run(
+                update_id,
+                &fingerprint,
+                &actions,
+                |action, last_message_id| {
+                    let response = self.run_action(action, &context, last_message_id)?;
+                    Ok(response_message_id(&response))
+                },
+            );
         }
         let text = expand_template(output, &context, None)?;
         let chat_id = context
@@ -241,6 +242,13 @@ impl Bot for DslBot {
         }
         Ok(())
     }
+    fn on_ack(&self, update: &[u8]) -> Result<()> {
+        let value: Value = serde_json::from_slice(update)?;
+        if let Some(update_id) = value.get("update_id").and_then(Value::as_i64) {
+            self.action_progress.ack(update_id)?;
+        }
+        Ok(())
+    }
     fn configure(&mut self, config: &Config) -> Result<()> {
         self.api = if let Some(root) = &config.file_root {
             Api::new(config.telegram_token.clone())
@@ -252,6 +260,60 @@ impl Bot for DslBot {
         };
         Ok(())
     }
+}
+
+fn action_update_id(update: &[u8]) -> Result<i64> {
+    let value: Value = serde_json::from_slice(update)?;
+    value
+        .get("update_id")
+        .and_then(Value::as_i64)
+        .filter(|id| *id >= 0)
+        .ok_or_else(|| Error::Invalid("action batch update has no valid update_id".into()))
+}
+
+fn action_batch_fingerprint(update: &[u8], output: &str) -> String {
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    context.update(update);
+    context.update(b"\0");
+    context.update(output.as_bytes());
+    context
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn response_message_id(response: &str) -> Option<String> {
+    serde_json::from_str::<Value>(response)
+        .ok()
+        .and_then(|value| value.pointer("/result/message_id").cloned())
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| value.to_string())
+        })
+}
+
+fn action_progress_path(source_path: &Path, spool_path: &Path) -> Result<PathBuf> {
+    let source = source_path.canonicalize()?;
+    let source_digest =
+        ring::digest::digest(&ring::digest::SHA256, source.to_string_lossy().as_bytes());
+    let source_id: String = source_digest.as_ref()[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let spool = if spool_path.is_absolute() {
+        spool_path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(spool_path)
+    };
+    let directory = spool
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Ok(directory.join(format!("lazygram-action-progress-{source_id}.json")))
 }
 
 fn route_input(update: &[u8]) -> Result<String> {
@@ -654,7 +716,19 @@ pub fn run(path: &Path, args: impl IntoIterator<Item = String>) -> ExitCode {
                 .map(move |field| ((method.clone(), field.name.clone()), field.types.clone()))
         })
         .collect();
-    let bot = DslBot::new(config.telegram_token.clone(), code, schema_types);
+    let progress_path = match action_progress_path(path, &config.spool_path) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("configure action progress: {error:?}");
+            return ExitCode::from(1);
+        }
+    };
+    let bot = DslBot::new(
+        config.telegram_token.clone(),
+        code,
+        schema_types,
+        progress_path,
+    );
     match run_config(config, bot) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

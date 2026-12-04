@@ -113,6 +113,7 @@ version = "0.3.3"
 dependencies = [
  "ctrlc",
  "libc",
+ "ring",
  "rustls",
  "rustls-pemfile",
  "serde",

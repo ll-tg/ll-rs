@@ -19,6 +19,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod action_progress;
 pub mod cluster;
 pub mod dsl;
 pub mod dsl_runtime;
@@ -945,6 +946,10 @@ impl Metrics {
 
 pub trait Bot: Send + Sync + 'static {
     fn handle(&self, update: &[u8], store: &dyn Store) -> Result<()>;
+    /// Called only after the runtime has durably acknowledged an update.
+    fn on_ack(&self, _update: &[u8]) -> Result<()> {
+        Ok(())
+    }
     fn configure(&mut self, _config: &Config) -> Result<()> {
         Ok(())
     }
@@ -1033,6 +1038,7 @@ impl<B: Bot> RunnerPool<B> {
             match self.dispatch(&body, store) {
                 Ok(()) => {
                     queue.ack(id)?;
+                    self.bot.on_ack(&body)?;
                     metrics.handled += 1;
                     handled += 1;
                 }
@@ -1044,6 +1050,7 @@ impl<B: Bot> RunnerPool<B> {
                 Err(error) => {
                     queue.dead_letter(&body, &format!("{error:?}"))?;
                     queue.ack(id)?;
+                    self.bot.on_ack(&body)?;
                     metrics.failed += 1;
                     metrics.dead_lettered += 1;
                     handled += 1;
@@ -3751,6 +3758,38 @@ mod tests {
         fn handle(&self, _: &[u8], _: &dyn Store) -> Result<()> {
             Ok(())
         }
+    }
+    struct AckFailureBot(Arc<std::sync::atomic::AtomicUsize>);
+    impl Bot for AckFailureBot {
+        fn handle(&self, _: &[u8], _: &dyn Store) -> Result<()> {
+            Ok(())
+        }
+        fn on_ack(&self, _: &[u8]) -> Result<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(Error::Invalid("simulated ACK hook failure".into()))
+        }
+    }
+    #[test]
+    fn bot_ack_hook_runs_after_queue_acknowledgement() {
+        let directory = std::env::temp_dir().join(format!("ll-rs-ack-hook-{}", now_id()));
+        fs::create_dir_all(&directory).unwrap();
+        let queue =
+            DurableQueue::open(directory.join("updates.spool"), directory.join("dlq"), 4).unwrap();
+        queue
+            .enqueue(br#"{"update_id":41,"message":{"text":"test"}}"#.to_vec())
+            .unwrap();
+        let acknowledgements = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let pool = RunnerPool::new(AckFailureBot(Arc::clone(&acknowledgements)));
+        let mut metrics = Metrics::default();
+        let result = pool.drain(&queue, &Mem, 1, &mut metrics);
+        assert!(result.is_err());
+        assert_eq!(
+            queue.len(),
+            0,
+            "the queue must be ACKed before the callback runs"
+        );
+        assert_eq!(acknowledgements.load(Ordering::SeqCst), 1);
+        fs::remove_dir_all(directory).unwrap();
     }
     struct ShutdownBot(Arc<AtomicBool>);
     impl Bot for ShutdownBot {
