@@ -2105,7 +2105,7 @@ impl Api {
                     && object
                         .get("error_message")
                         .and_then(serde_json::Value::as_str)
-                        .is_none_or(str::is_empty) =>
+                        .is_none_or(|message| message.trim().is_empty()) =>
             {
                 return Err(Error::Invalid(format!(
                     "{method} requires error_message when ok is false"
@@ -4922,5 +4922,29 @@ mod tests {
             .dispatch(br#"{"message":{"text":"hi"}}"#, &Mem)
             .unwrap_err();
         assert!(matches!(error, Error::Invalid(message) if message.contains("middleware")));
+    }
+
+    #[test]
+    fn negative_checkout_and_shipping_answers_require_nonblank_error_messages() {
+        for method in ["answerPreCheckoutQuery", "answerShippingQuery"] {
+            for error_message in ["", " \t\n "] {
+                let body = serde_json::json!({
+                    "ok": false,
+                    "error_message": error_message
+                })
+                .to_string();
+                assert!(
+                    Api::validate_body(method, &body).is_err(),
+                    "{method} accepted a blank error_message {error_message:?}"
+                );
+            }
+
+            let body = serde_json::json!({
+                "ok": false,
+                "error_message": "Payment cannot be completed"
+            })
+            .to_string();
+            assert!(Api::validate_body(method, &body).is_ok());
+        }
     }
 }
